@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react'
 import { GridCell } from './GridCell'
+import { saveCanvasAsPng } from '../saveImage'
 
 interface Position {
   x: number
@@ -15,6 +16,8 @@ export function ImageGrid() {
     Array(9).fill(null).map(() => defaultPosition())
   )
   const [zooms, setZooms] = useState<number[]>(Array(9).fill(DEFAULT_ZOOM))
+
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   const handleImageSet = (index: number, image: string) => {
     setImages((prev) => {
@@ -79,6 +82,9 @@ export function ImageGrid() {
   }, [])
 
   const handleSave = async () => {
+    setSaveError(null)
+    let failedCount = 0
+
     const cellSize = 300
     const gap = 8
     const canvasSize = cellSize * 3 + gap * 2
@@ -123,16 +129,24 @@ export function ImageGrid() {
           ctx.drawImage(img, drawX, drawY, drawWidth, drawHeight)
           ctx.restore()
         } catch {
+          failedCount++
           ctx.fillStyle = isDark ? '#374151' : '#d1d5db'
           ctx.fillRect(x, y, cellSize, cellSize)
         }
       }
     }
 
-    const link = document.createElement('a')
-    link.download = 'image-grid.png'
-    link.href = canvas.toDataURL('image/png')
-    link.click()
+    if (failedCount > 0) {
+      setSaveError(
+        `${failedCount === 1 ? "1 image couldn't" : `${failedCount} images couldn't`} be included and will be blank in the saved file. The site hosting an image may block this: download the image, then upload it here instead.`
+      )
+    }
+
+    try {
+      await saveCanvasAsPng(canvas, 'image-grid.png')
+    } catch {
+      setSaveError("Couldn't save the image. Please try again.")
+    }
   }
 
   const hasAnyImage = images.some((img) => img !== null)
@@ -160,6 +174,11 @@ export function ImageGrid() {
         >
           Save Image
         </button>
+      )}
+      {hasAnyImage && saveError && (
+        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+          {saveError}
+        </p>
       )}
     </div>
   )
