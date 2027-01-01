@@ -1,10 +1,7 @@
 import { useState, useCallback } from 'react'
 import { GridCell } from './GridCell'
-
-interface Position {
-  x: number
-  y: number
-}
+import { clampPosition, type Position } from '../imageFit'
+import { saveCanvasAsPng } from '../saveImage'
 
 const DEFAULT_ZOOM = 1
 const defaultPosition = (): Position => ({ x: 0, y: 0 })
@@ -15,6 +12,8 @@ export function ImageGrid() {
     Array(9).fill(null).map(() => defaultPosition())
   )
   const [zooms, setZooms] = useState<number[]>(Array(9).fill(DEFAULT_ZOOM))
+
+  const [saveError, setSaveError] = useState<string | null>(null)
 
   const handleImageSet = (index: number, image: string) => {
     setImages((prev) => {
@@ -79,6 +78,9 @@ export function ImageGrid() {
   }, [])
 
   const handleSave = async () => {
+    setSaveError(null)
+    let failedCount = 0
+
     const cellSize = 300
     const gap = 8
     const canvasSize = cellSize * 3 + gap * 2
@@ -106,8 +108,8 @@ export function ImageGrid() {
       if (imageSrc) {
         try {
           const img = await loadImage(imageSrc)
-          const pos = positions[i]
           const zoom = zooms[i]
+          const pos = clampPosition(positions[i], zoom, img.width / img.height)
 
           ctx.save()
           ctx.beginPath()
@@ -117,22 +119,30 @@ export function ImageGrid() {
           const scale = Math.max(cellSize / img.width, cellSize / img.height) * zoom
           const drawWidth = img.width * scale
           const drawHeight = img.height * scale
-          const drawX = x + (cellSize - drawWidth) / 2 + pos.x
-          const drawY = y + (cellSize - drawHeight) / 2 + pos.y
+          const drawX = x + (cellSize - drawWidth) / 2 + pos.x * cellSize
+          const drawY = y + (cellSize - drawHeight) / 2 + pos.y * cellSize
 
           ctx.drawImage(img, drawX, drawY, drawWidth, drawHeight)
           ctx.restore()
         } catch {
+          failedCount++
           ctx.fillStyle = isDark ? '#374151' : '#d1d5db'
           ctx.fillRect(x, y, cellSize, cellSize)
         }
       }
     }
 
-    const link = document.createElement('a')
-    link.download = 'image-grid.png'
-    link.href = canvas.toDataURL('image/png')
-    link.click()
+    if (failedCount > 0) {
+      setSaveError(
+        `${failedCount === 1 ? "1 image couldn't" : `${failedCount} images couldn't`} be included and will be blank in the saved file. The site hosting an image may block this: download the image, then upload it here instead.`
+      )
+    }
+
+    try {
+      await saveCanvasAsPng(canvas, 'image-grid.png')
+    } catch {
+      setSaveError("Couldn't save the image. Please try again.")
+    }
   }
 
   const hasAnyImage = images.some((img) => img !== null)
@@ -160,6 +170,11 @@ export function ImageGrid() {
         >
           Save Image
         </button>
+      )}
+      {hasAnyImage && saveError && (
+        <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+          {saveError}
+        </p>
       )}
     </div>
   )

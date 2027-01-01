@@ -1,10 +1,6 @@
 import { useState, useRef, useEffect, type ChangeEvent } from 'react'
 import { ImageInputModal } from './ImageInputModal'
-
-interface Position {
-  x: number
-  y: number
-}
+import { clampPosition, coverSize, type Position } from '../imageFit'
 
 interface GridCellProps {
   image: string | null
@@ -41,9 +37,14 @@ export function GridCell({
   const [dragStart, setDragStart] = useState<Position>({ x: 0, y: 0 })
   const [pinchStartDistance, setPinchStartDistance] = useState(0)
   const [pinchStartZoom, setPinchStartZoom] = useState(1)
+  const [aspect, setAspect] = useState(1)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+
+  // Clamped here as well as while dragging, because zooming out shrinks the limits
+  const visiblePosition = clampPosition(position, zoom, aspect)
+  const cover = coverSize(aspect)
 
   const handleUrlSubmit = () => {
     if (urlInput.trim()) {
@@ -77,19 +78,28 @@ export function GridCell({
   }
 
   const handleDragStart = (clientX: number, clientY: number) => {
+    const cellSize = containerRef.current?.offsetWidth
+    if (!cellSize) return
     setIsDragging(true)
     setDragStart({
-      x: clientX - position.x,
-      y: clientY - position.y,
+      x: clientX - visiblePosition.x * cellSize,
+      y: clientY - visiblePosition.y * cellSize,
     })
   }
 
   const handleDragMove = (clientX: number, clientY: number) => {
-    if (!isDragging || isPinching) return
-    onPositionChange({
-      x: clientX - dragStart.x,
-      y: clientY - dragStart.y,
-    })
+    const cellSize = containerRef.current?.offsetWidth
+    if (!isDragging || isPinching || !cellSize) return
+    onPositionChange(
+      clampPosition(
+        {
+          x: (clientX - dragStart.x) / cellSize,
+          y: (clientY - dragStart.y) / cellSize,
+        },
+        zoom,
+        aspect
+      )
+    )
   }
 
   const handleDragEnd = () => {
@@ -192,11 +202,21 @@ export function GridCell({
         <img
           src={image}
           alt="Grid cell"
-          className="w-full h-full object-cover select-none"
+          className="absolute max-w-none object-cover select-none"
           style={{
-            transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})`,
+            width: `${cover.width * 100}%`,
+            height: `${cover.height * 100}%`,
+            left: `${((1 - cover.width) / 2) * 100}%`,
+            top: `${((1 - cover.height) / 2) * 100}%`,
+            // Percentages in translate() are of the image's size, not the cell's
+            transform: `translate(${(visiblePosition.x / cover.width) * 100}%, ${(visiblePosition.y / cover.height) * 100}%) scale(${zoom})`,
             cursor: isDragging ? 'grabbing' : 'grab',
             touchAction: 'none',
+          }}
+          onLoad={(e) => {
+            const { naturalWidth, naturalHeight } = e.currentTarget
+            // SVGs without a size report 0
+            setAspect(naturalWidth && naturalHeight ? naturalWidth / naturalHeight : 1)
           }}
           onMouseDown={handleMouseDown}
           onTouchStart={handleTouchStart}
