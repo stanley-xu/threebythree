@@ -1,11 +1,7 @@
 import { useState, useCallback } from 'react'
 import { GridCell } from './GridCell'
+import { clampPosition, type Position } from '../imageFit'
 import { saveCanvasAsPng } from '../saveImage'
-
-interface Position {
-  x: number
-  y: number
-}
 
 const DEFAULT_ZOOM = 1
 const defaultPosition = (): Position => ({ x: 0, y: 0 })
@@ -112,8 +108,8 @@ export function ImageGrid() {
       if (imageSrc) {
         try {
           const img = await loadImage(imageSrc)
-          const pos = positions[i]
           const zoom = zooms[i]
+          const pos = clampPosition(positions[i], zoom, img.width / img.height)
 
           ctx.save()
           ctx.beginPath()
@@ -123,8 +119,8 @@ export function ImageGrid() {
           const scale = Math.max(cellSize / img.width, cellSize / img.height) * zoom
           const drawWidth = img.width * scale
           const drawHeight = img.height * scale
-          const drawX = x + (cellSize - drawWidth) / 2 + pos.x
-          const drawY = y + (cellSize - drawHeight) / 2 + pos.y
+          const drawX = x + (cellSize - drawWidth) / 2 + pos.x * cellSize
+          const drawY = y + (cellSize - drawHeight) / 2 + pos.y * cellSize
 
           ctx.drawImage(img, drawX, drawY, drawWidth, drawHeight)
           ctx.restore()
